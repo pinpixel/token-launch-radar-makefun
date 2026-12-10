@@ -31,7 +31,7 @@ function arg(name: string, fallback: string): string {
   return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
 }
 
-const inputArg = arg('input', '/input');
+const inputArg = arg('input', process.env.MAKEFUN_INPUT_DIR ?? '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
   process.stderr.write(`launch radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
@@ -67,7 +67,23 @@ function copyFiles(from: string, to: string): string[] {
 }
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
+// Ship exactly the three dossier views, newest format first: a stale image left in the
+// repository by an earlier version must never push the dossier past its screenshot cap.
+const shotNames = existsSync(join(here, 'screenshots'))
+  ? readdirSync(join(here, 'screenshots'))
+      .filter((name) => !name.startsWith('.') && /\.(jpe?g|png)$/i.test(name))
+      .sort((a, b) => a.localeCompare(b))
+  : [];
+const byView = new Map<string, string>();
+for (const name of shotNames) {
+  const view = name.replace(/\.(jpe?g|png)$/i, '');
+  const kept = byView.get(view);
+  if (kept === undefined || /\.jpe?g$/i.test(name)) byView.set(view, name);
+}
+const chosen = [...byView.values()].sort((a, b) => a.localeCompare(b)).slice(0, 3);
+mkdirSync(join(out, 'screenshots'), { recursive: true });
+for (const name of chosen) copyFileSync(join(here, 'screenshots', name), join(out, 'screenshots', name));
+const shots = chosen;
 if (shots.length < 3) {
   process.stderr.write(`launch radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view\n`);
   process.exit(1);
